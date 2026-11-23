@@ -1,0 +1,7 @@
+.pixi/
+results/
+scratch/
+__pycache__/
+.ipynb_checkpoints/
+*.kate-swp
+docs/
