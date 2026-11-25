@@ -5,6 +5,8 @@ __pycache__/
 .ipynb_checkpoints/
 *.kate-swp
 docs/
+
+
 # pixi environments
 .pixi/*
 !.pixi/config.toml
