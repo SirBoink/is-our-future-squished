@@ -17,6 +17,7 @@ platforms = ['linux-64']
 squish = { path = ".", editable = true }
 
 [tool.pixi.tasks]
+check = "pytest check"
 
 [tool.pixi.dependencies]
 python = "3.12.*"
