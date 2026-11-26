@@ -1,5 +1,5 @@
 """
-Field measurements, applied the same way to all four populations (in exp on width).
+Firing field measurements, applied the same way to all four populations in the width experiment.
 
 """
 import numpy as np
