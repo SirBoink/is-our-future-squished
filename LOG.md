@@ -17,7 +17,7 @@ Each entry: Did / Found / Next.
 
 - Did: built the past bank, the hindsight future bank, the fixed-width control cells, the frames-to-moves
   conversion (`steps.py`) and the width measurement (`measure.py`), each with checks. Ran the
-  isolated-reward check (`experiments/exp1_isolated.py`, output in results/exp1/<run>_isolated/).
+  isolated-reward check (`experiments/exp1_isolated.py`, output in results/exp1/2026-11-26_104746_isolated/).
 - Found:
   - Trial length over 8,797 dev trials: median 10 moves, 95% of trials are 31 moves or shorter, longest 266.
     Long trials have many frames, so 15% of navigation frames are more than 30 moves from reward.
@@ -86,3 +86,15 @@ firing rates as a baseline.
    Each mouse is reported separately, since the six mice are the real sample size.
 9. X, N, R and D are set tomorrow from how much data there is and how long things take to run, before
    any fake-spike results are looked at. How the fake spikes are generated is also decided before that run.
+
+**Filled in from coverage and runtime (before the full run).**
+- N = 50 trials per mouse. Every mouse reaches lag 30 in >= 73 trials in both directions, so the comparison
+  range is the whole cell range, 2-30 moves. Near = preferred lag 2 to 7.7, far = 7.7 to 30.
+- X = 2 s of navigation time per lag, per half of a session's trials.
+- R = 5 random splits, D = 3 spike draws per split (about 5 min).
+- Fake spikes: background 1 Hz for every cell. A widening cell fires 1 + 10 Hz at its favourite distance after one
+  isolated reward. Each fixed-width cell is scaled so its average rate over the session equals that of the
+  widening cell with the same favourite distance. Spike counts are Poisson, per step-visit (same as per frame).
+  Cells are simulated and measured per session, since real neurons are recorded per session.
+- A pilot (1 split, 2 draws) was run in a sandbox before this commit. Changed after it: splits/draws (runtime),
+  the measurable fraction now counts spike runs only, one wiring check added, legend position.
