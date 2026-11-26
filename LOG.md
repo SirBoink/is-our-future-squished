@@ -101,3 +101,14 @@ firing rates as a baseline.
 - Found during the full run: day-1 sessions with 4-6 trials can produce a random half with < X s at every lag.
   Those cells get no preferred lag and are left out of near/far (count printed by the script). Rule added after
   the crash, before any full-run results existed.
+
+### Experiment 1, follow-ups (exploratory, added after the main result; not pre-registered)
+- Across mice: main result with each mouse as one data point (mean, SD, mice above 0, future minus past).
+- Realistic cell counts: main number recomputed from the main run keeping 5, 10 or 20 random cells per session
+  (real dev sessions: median 46 single units, all regions), 50 random picks each.
+- Past clamped to the trial start (`past=clamped`): one pulse at the trial's first step, earlier rewards ignored,
+  lag = moves since trial start. Tests whether the weaker past result comes from responses to earlier rewards.
+- Sensitivity (3 splits x 2 draws each): k = 1, 2, 8; width rule "mean" for every k; firing rates peak 2/5/20 Hz,
+  background 5 Hz, and background 0.5 Hz with peak 2 Hz (real single units: median 2.8 Hz, 80% within 0.4-11 Hz).
+- The main setting is rerun once with the refactored script (adds truth.json); it must reproduce primary.csv of
+  results/exp1/2026-11-26_113623_recover exactly.

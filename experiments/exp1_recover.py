@@ -1,24 +1,32 @@
-# %% [markdown]
-# # Exp 1, steps 3-5: recover widths from simulated spikes on the real mouse paths
-#
-# Four populations of fake cells (bank / fixed-width control, past / future) fire along the paths the
-# ephys mice actually ran (maze_1, maze_2, dev sessions). Each cell is then measured exactly as a real
-# neuron would be (pre-registered rules, LOG.md 2026-11-26), and the measured widening is compared with
-# what was built in (experiments/exp1_isolated.py).
+"""
+Experiment 1, steps 3-5: can the width measurement recover what we built into fake cells?
 
+Four groups of fake cells (bank and fixed-width control, each looking back to the last reward and ahead to the next)
+fire along the paths the six ephys mice actually ran on maze_1 and maze_2 (dev sessions). Each cell is measured
+exactly as a real neuron would be (pre-registered rules, LOG.md 2026-11-26). Then the measured widening is
+compared with what was built in (experiments/exp1_isolated.py).
+
+Run with no arguments for the pre-registered main setting. Settings can be changed on the command line, e.g.
+`pixi run python experiments/exp1_recover.py k=2 rule=mean splits=3 draws=2` or `... past=clamped`
+(all settings and their defaults: squish.recover.DEFAULTS). Every run writes its own results/exp1/ folder:
+cells.pkl (every measured cell), primary.csv and truth.json (main number, measured vs built in),
+measurable.csv, coverage_trials.csv and three figures.
+
+"""
 # %%
+import json
+import sys
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from squish import bank, data, measure, run, steps
+from squish import bank, data, recover, run, steps
 
-P = {"k": 4, "rule": "mid", "lag_min": 2, "lag_max": 30, "per_decade": 80,
-     "baseline_hz": 1.0, "peak_hz": 10.0,  # bank cell: 1 Hz background, +10 Hz at its favourite lag after one reward
-     "min_trials_per_mouse": 50,  # N: comparison range = lags every mouse reaches in >= N trials, both directions
-     "min_seconds_per_half": 2.0,  # X: lags with less navigation time in a half are missing (rule 6)
-     "max_lag": 80, "splits": 5, "draws": 3, "seed": 0}
-out = run.start("exp1", "recover", P)
+P, used = recover.overrides(sys.argv[1:], recover.DEFAULTS)
+assert P["past"] in ("continuous", "clamped")
+TAG = "_".join(["recover"] + used)
+out = run.start("exp1", TAG, P)
 rng = np.random.default_rng(P["seed"])
 K, LAGS = P["k"], np.arange(P["max_lag"] + 1)
 s = bank.rates(K, P["lag_min"], P["lag_max"], P["per_decade"])
@@ -30,12 +38,20 @@ iso_peak = iso_bank.max(0)  # bank cell's response at its favourite lag after on
 
 
 # %% [markdown]
-# ## Simulate: expected firing rate of every cell on every navigation segment
-# A segment = the frames one trial spends on one step. All four readouts are constant within a segment,
-# so its spike count is Poisson(rate x time on segment), same as summing per-frame Poisson draws.
+# ## Simulate: expected firing rate of every cell on every step-visit
+# A step-visit = the frames one trial spends on one step. All readouts are constant within a step-visit,
+# so its spike count is Poisson(rate x time spent), same as summing per-frame Poisson draws.
 
 # %%
 def simulate(p, info):
+    """
+    One session folder p (and its session_info) -> two entries, one per direction ("past", "future").
+
+    Each entry holds, for every navigation step-visit: its trial, lag (moves since the last reward, or since the
+    trial start if past=clamped; moves until reward for the future), time spent (s), and every cell's firing rate
+    (Hz) for the bank and the control. Control cells are scaled so their average rate equals their bank partner's.
+
+    """
     d = data.session(p, files=["trials.htsv", "frames.trajectories.htsv", "frames.trialInfo.htsv"])
     fr, tr, _ = steps.session_steps(d)
     fr["dur"] = np.diff(fr.time.to_numpy(), append=fr.time.iloc[-1])  # time until the next frame
@@ -45,24 +61,28 @@ def simulate(p, info):
     seg = g.agg(dur=("dur", "sum"), past_lag=("past_lag", "first"), future_lag=("future_lag", "first")).reset_index()
     assert seg.step.min() >= 0
 
-    pulses = np.bincount(tr.reward_step, minlength=fr.step.max() + 1).astype(float)  # all rewards, whole session (D6)
-    resp = {"past": {"bank": bank.post(bank.past(pulses, s), s, K)[0][seg.step],
-                     "control": bank.fixed_past(pulses, tau, sigma)[seg.step]},
-            "future": {"bank": np.zeros((len(seg), len(tau))), "control": np.zeros((len(seg), len(tau)))}}
-    for t in tr.itertuples():  # future: one trial at a time, cut at its reward (D6)
+    empty = {"bank": np.zeros((len(seg), len(tau))), "control": np.zeros((len(seg), len(tau)))}
+    resp = {"past": empty, "future": {k: v.copy() for k, v in empty.items()}}
+    if P["past"] == "continuous":  # all rewards, whole session (D6)
+        pulses = np.bincount(tr.reward_step, minlength=fr.step.max() + 1).astype(float)
+        resp["past"] = {"bank": bank.post(bank.past(pulses, s), s, K)[0][seg.step],
+                        "control": bank.fixed_past(pulses, tau, sigma)[seg.step]}
+    else:  # clamped: moves since this trial's start
+        seg["past_lag"] = seg.step - seg.trial.map(tr.set_index("trial").cue_step)
+    for t in tr.itertuples():  # one trial at a time
         rows = (seg.trial == t.trial).to_numpy()
         if not rows.any():
             continue
-        f = np.zeros(t.reward_step - t.cue_step + 1)
-        f[-1] = 1
         i = seg.step[rows].to_numpy() - t.cue_step
-        resp["future"]["bank"][rows] = bank.post(bank.future(f, s), s, K)[0][i]
-        resp["future"]["control"][rows] = bank.fixed_future(f, tau, sigma)[i]
+        sides = [("future", "end")] + ([("past", "start")] if P["past"] == "clamped" else [])
+        for direction, at in sides:
+            b, c = recover.one_trial(t.reward_step - t.cue_step, s, K, tau, sigma, at)
+            resp[direction]["bank"][rows], resp[direction]["control"][rows] = b[i], c[i]
 
     sims = []
     for direction, r in resp.items():
         lag = seg[f"{direction}_lag"]
-        keep = lag.notna().to_numpy()  # past: no known previous reward before the session's first reward
+        keep = lag.notna().to_numpy()  # continuous past: no known previous reward before the session's first reward
         dur = seg.dur.to_numpy()[keep]
         b = r["bank"][keep] / iso_peak * P["peak_hz"]
         c = r["control"][keep]
@@ -102,27 +122,6 @@ cov.groupby(["direction", "mouse", "lag"]).trial.nunique().to_csv(out / "coverag
 # ## Measure (rules 1-6): split trials, count spikes, preferred lag on half A, width on half B
 
 # %%
-def measure_cells(x, counts, half_a):
-    """
-    counts: (segments, cells) spike counts. Returns preferred lag (half A) and width (half B) per cell.
-
-    """
-    curves = []
-    for h in (half_a, ~half_a):
-        occ = np.bincount(x["lag"][h], x["dur"][h], minlength=len(LAGS))[:len(LAGS)]
-        onehot = (x["lag"][h][None, :] == LAGS[:, None]).astype(float)
-        cur = (onehot @ counts[h]) / np.where(occ > 0, occ, 1)[:, None]
-        cur[occ < P["min_seconds_per_half"]] = np.nan  # rule 6: too little data at that lag
-        curves.append(cur)
-    a, b = curves
-    if np.isnan(a).all() or np.isnan(b).all():  # a half with < X s at every lag (day-1 sessions have 4-6 trials)
-        return np.full(b.shape[1], -1), np.full(b.shape[1], np.nan), b
-    pref = np.nanargmax(a, axis=0)
-    base = np.nanpercentile(b, 10, axis=0)  # rule 4
-    width = np.array([measure.width(b[:, j], base[j], pref[j])[1] for j in range(b.shape[1])])
-    return pref, width, b
-
-
 rows, tuning = [], {}
 for split in range(P["splits"]):
     halves = {}
@@ -135,7 +134,8 @@ for split in range(P["splits"]):
             mu = rate * x["dur"][:, None]
             for draw in range(-1, P["draws"]):  # draw -1: expected counts, no spike noise
                 counts = mu if draw < 0 else rng.poisson(mu).astype(float)
-                pref, width, curve_b = measure_cells(x, counts, half_a)
+                pref, width, curve_b = recover.measure_cells(x["lag"], x["dur"], counts, half_a, len(LAGS),
+                                                             P["min_seconds_per_half"])
                 rows.append(pd.DataFrame({"mouse": x["mouse"], "session": x["session"], "direction": x["direction"],
                                           "population": pop, "split": split, "draw": draw, "cell": np.arange(len(tau)),
                                           "tau_star": tau, "pref": pref, "width": width}))
@@ -153,21 +153,18 @@ assert (e.pref - e.tau_star).abs().median() <= 1  # wiring check: noise-free nea
 # ## Primary result (rule 8): (far - near median width), bank minus control, per mouse and direction
 
 # %%
-cells["group"] = np.select([(cells.pref >= P["lag_min"]) & (cells.pref < MID), (cells.pref >= MID) & (cells.pref <= hi)],
-                           ["near", "far"], "out")
+cells["group"] = recover.group(cells.pref, P["lag_min"], MID, hi)
 g = cells[cells.group != "out"]
-keys = ["mouse", "direction", "draw", "split"]
-med = g.groupby(keys + ["population", "group"]).width.median().unstack("group")
-widen = (med.far - med.near).unstack("population")
-widen["difference"] = widen.bank - widen.control
+widen = recover.widening(cells, P["lag_min"], MID, hi)
 measurable = g[g.draw >= 0].assign(ok=g.width.notna()).groupby(["mouse", "direction", "population", "group"]).ok.mean().unstack(["population", "group"])
 
 ref = pd.read_csv(sorted((out.parent).glob("*_isolated/reference.csv"))[-1])  # latest isolated run
 ref = ref[(ref.k == K) & (ref.rule == P["rule"]) & ref.population.str.startswith("past")]
-ref["group"] = np.select([(ref.tau_star < MID), (ref.tau_star <= hi)], ["near", "far"], "out")
-rm = ref[ref.group != "out"].groupby(["population", "group"]).width.median().unstack("group")
-truth = (rm.far - rm.near)
+rm = ref.assign(group=recover.group(ref.tau_star, P["lag_min"], MID, hi)).query("group != 'out'")
+rm = rm.groupby(["population", "group"]).width.median().unstack("group")
+truth = rm.far - rm.near
 truth = {"bank": truth["past_bank"], "control": truth["past_control"], "difference": truth["past_bank"] - truth["past_control"]}
+(out / "truth.json").write_text(json.dumps({"lag_min": P["lag_min"], "hi": int(hi), "mid": MID, "truth": truth}, indent=2))
 
 noise = np.where(widen.index.get_level_values("draw") < 0, "expected", "spikes")
 summary = widen.groupby([widen.index.get_level_values("mouse"), widen.index.get_level_values("direction"), noise]).agg(
@@ -186,6 +183,7 @@ print(measurable.round(2).to_string())
 # %%
 BLUE, ORANGE = "#257de0", "#f47230"  # validated pair (dataviz reference palette, light mode)
 mice = sorted(cells.mouse.unique())
+PAST = "moves since trial start" if P["past"] == "clamped" else "moves since last reward"
 
 fig, axes = plt.subplots(2, 2, figsize=(12, 7), sharex=True, gridspec_kw={"height_ratios": [3, 1]})
 spk = cells[cells.draw >= 0]
@@ -202,11 +200,11 @@ for col, direction in enumerate(["past", "future"]):
     for a in (ax, ax2):
         a.axvline(MID, color="0.6", lw=1, ls=":")
         a.grid(color="0.92")
-    ax.set(title=f"{direction}: moves {'since last' if direction == 'past' else 'until next'} reward",
+    ax.set(title=f"{direction}: {PAST if direction == 'past' else 'moves until next reward'}",
            ylabel="width, FWHM (moves)", ylim=(0, 45))
     ax2.set(xlabel="preferred lag, estimated on the other half (moves)", ylabel="measurable", ylim=(0, 1.05))
 axes[0, 0].legend(frameon=False, fontsize=8)
-fig.suptitle(f"Recovered width vs preferred lag, all mice (band: IQR over cells, sessions, splits, draws). Dotted: near/far split at {MID:.1f}", fontsize=10)
+fig.suptitle(f"{TAG}: recovered width vs preferred lag, all mice (band: IQR over cells, sessions, splits, draws). Dotted: near/far split at {MID:.1f}", fontsize=10)
 fig.tight_layout()
 fig.savefig(out / "fig_width_vs_lag.png", dpi=150)
 
@@ -223,7 +221,7 @@ for ax, direction in zip(axes, ["past", "future"]):
     ax.grid(color="0.92", axis="y")
 axes[0].set_ylabel("extra widening, bank minus control\n(far - near median width, moves)")
 axes[0].legend(frameon=False, fontsize=8, loc="lower left")
-fig.suptitle(f"Primary result: does the bank widen more than its fixed-width control? (near {P['lag_min']}-{MID:.1f}, far {MID:.1f}-{hi})", fontsize=10)
+fig.suptitle(f"{TAG}: does the bank widen more than its fixed-width control? (near {P['lag_min']}-{MID:.1f}, far {MID:.1f}-{hi})", fontsize=10)
 fig.tight_layout()
 fig.savefig(out / "fig_primary.png", dpi=150)
 
@@ -242,7 +240,7 @@ for (direction, pop), lst in tuning.items():
     ax.legend(frameon=False, fontsize=7)
 for ax in axes[1]:
     ax.set_xlabel("lag (moves)")
-fig.suptitle("Average tuning curves on half B, cells grouped by preferred lag from half A (S8b-style; split 0, draw 0)", fontsize=10)
+fig.suptitle(f"{TAG}: average tuning curves on half B, cells grouped by preferred lag from half A (S8b-style; split 0, draw 0)", fontsize=10)
 fig.tight_layout()
 fig.savefig(out / "fig_tuning.png", dpi=150)
 print(out)
