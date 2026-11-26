@@ -115,6 +115,8 @@ def measure_cells(x, counts, half_a):
         cur[occ < P["min_seconds_per_half"]] = np.nan  # rule 6: too little data at that lag
         curves.append(cur)
     a, b = curves
+    if np.isnan(a).all() or np.isnan(b).all():  # a half with < X s at every lag (day-1 sessions have 4-6 trials)
+        return np.full(b.shape[1], -1), np.full(b.shape[1], np.nan), b
     pref = np.nanargmax(a, axis=0)
     base = np.nanpercentile(b, 10, axis=0)  # rule 4
     width = np.array([measure.width(b[:, j], base[j], pref[j])[1] for j in range(b.shape[1])])
@@ -142,6 +144,8 @@ for split in range(P["splits"]):
     print("split", split, "done")
 cells = pd.concat(rows, ignore_index=True)
 cells.to_pickle(out / "cells.pkl")
+print("measurements dropped, half without usable data (session x direction x population x split x draw):",
+      (cells.pref < 0).sum() // len(tau), "of", len(cells) // len(tau))
 e = cells[(cells.draw < 0) & (cells.direction == "future") & (cells.population == "bank") & (cells.tau_star < 8)]
 assert (e.pref - e.tau_star).abs().median() <= 1  # wiring check: noise-free near future cells peak where built
 

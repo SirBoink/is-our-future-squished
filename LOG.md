@@ -98,3 +98,6 @@ firing rates as a baseline.
   Cells are simulated and measured per session, since real neurons are recorded per session.
 - A pilot (1 split, 2 draws) was run in a sandbox before this commit. Changed after it: splits/draws (runtime),
   the measurable fraction now counts spike runs only, one wiring check added, legend position.
+- Found during the full run: day-1 sessions with 4-6 trials can produce a random half with < X s at every lag.
+  Those cells get no preferred lag and are left out of near/far (count printed by the script). Rule added after
+  the crash, before any full-run results existed.
