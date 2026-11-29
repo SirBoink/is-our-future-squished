@@ -41,17 +41,18 @@ def start(experiment, tag, params):
     """
     now = datetime.now()
     out = REPO / "experiments" / experiment / "runs" / tag
-    shutil.rmtree(out, ignore_errors=True)  # no stale files from an older run with the same tag
-    out.mkdir(parents=True)
     meta = {
         "commit": _git("rev-parse", "HEAD").strip(),
         "dirty": bool(_git("status", "--porcelain")),
         "time": now.isoformat(timespec="seconds"),
         "params": params,
     }
-    (out / "meta.json").write_text(json.dumps(meta, indent=2))
 
     # shortcut: never-added (untracked) files are missing from the patch; `git add` new scripts before running
 
-    (out / "diff.patch").write_text(_git("diff", "HEAD"))
+    diff = _git("diff", "HEAD")  # git is read before the old folder goes, so its deletion doesn't count as a change
+    shutil.rmtree(out, ignore_errors=True)  # no stale files from an older run with the same tag
+    out.mkdir(parents=True)
+    (out / "meta.json").write_text(json.dumps(meta, indent=2))
+    (out / "diff.patch").write_text(diff)
     return out
