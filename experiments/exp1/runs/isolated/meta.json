@@ -1,0 +1,25 @@
+{
+  "commit": "3f5b3bd666f669dac83608411e32ee4cf332c3a2",
+  "dirty": false,
+  "time": "2026-11-26T10:47:46",
+  "params": {
+    "k": [
+      1,
+      2,
+      4,
+      8
+    ],
+    "rule": [
+      "mid",
+      "mean"
+    ],
+    "main": [
+      4,
+      "mid"
+    ],
+    "lag_min": 2,
+    "lag_max": 30,
+    "per_decade": 80,
+    "n_steps": 300
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "commit": "8f9aa7fb8098bab09188fe102fd76bd83d253479",
+  "dirty": false,
+  "time": "2026-11-26T13:07:58",
+  "params": {
+    "k": 4,
+    "rule": "mid",
+    "lag_min": 2,
+    "lag_max": 30,
+    "per_decade": 80,
+    "baseline_hz": 1.0,
+    "peak_hz": 2.0,
+    "min_trials_per_mouse": 50,
+    "min_seconds_per_half": 2.0,
+    "max_lag": 80,
+    "splits": 3,
+    "draws": 2,
+    "seed": 0,
+    "past": "continuous"
+  }
+}
