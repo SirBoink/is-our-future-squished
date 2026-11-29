@@ -1,24 +1,24 @@
 {
-  "commit": "8f9aa7fb8098bab09188fe102fd76bd83d253479",
+  "commit": "f60a60aa0d2deeea724da8522e32a5ef53f63791",
   "dirty": false,
-  "time": "2026-11-26T13:18:20",
+  "time": "2026-11-29T11:54:27",
   "params": {
     "runs": [
-      "2026-11-26_124138_recover",
-      "2026-11-26_124149_recover_k=1_splits=3_draws=2",
-      "2026-11-26_124801_recover_k=2_splits=3_draws=2",
-      "2026-11-26_125218_recover_past=clamped",
-      "2026-11-26_125249_recover_k=8_splits=3_draws=2",
-      "2026-11-26_125847_recover_rule=mean_splits=3_draws=2",
-      "2026-11-26_130240_recover_k=1_rule=mean_splits=3_draws=2",
-      "2026-11-26_130424_recover_k=2_rule=mean_splits=3_draws=2",
-      "2026-11-26_130610_recover_k=8_rule=mean_splits=3_draws=2",
-      "2026-11-26_130758_recover_peak_hz=2_splits=3_draws=2",
-      "2026-11-26_130951_recover_peak_hz=5_splits=3_draws=2",
-      "2026-11-26_131135_recover_peak_hz=20_splits=3_draws=2",
-      "2026-11-26_131321_recover_baseline_hz=5_splits=3_draws=2",
-      "2026-11-26_131508_recover_baseline_hz=0.5_peak_hz=2_splits=3_draws=2"
+      "baseline_hz=0.5_peak_hz=2",
+      "baseline_hz=5",
+      "k=1",
+      "k=1_rule=mean",
+      "k=2",
+      "k=2_rule=mean",
+      "k=8",
+      "k=8_rule=mean",
+      "main",
+      "past=clamped",
+      "peak_hz=2",
+      "peak_hz=20",
+      "peak_hz=5",
+      "rule=mean"
     ],
-    "main": "2026-11-26_124138_recover"
+    "main": "main"
   }
 }
