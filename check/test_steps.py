@@ -16,19 +16,29 @@ def test_tower_steps():
 
 
 def test_dev_sessions():
-    for p in data.sessions("ephys"):
-        info = data._load(p / "session_info.json")
-        if data.is_lockbox(info) or not (p / "trials.htsv").exists():  # m3 maze_1 day 3 has no files
+    for folder in data.sessions("ephys"):
+        info = data._load(folder / "session_info.json")
+        if data.is_lockbox(info) or not (folder / "trials.htsv").exists():  # m3 maze_1 day 3 has no files
             continue
-        d = data.session(p, files=["trials.htsv", "frames.trajectories.htsv", "frames.trialInfo.htsv"])
-        frames, trials, towers = steps.session_steps(d)
-        G = data.maze_graph(info)
-        assert all(G.has_edge(a, b) for a, b in zip(towers[:-1], towers[1:])), p
-        assert (towers[trials.reward_step] == trials.goal).all(), p
-        assert (np.diff(trials.reward_time) > 0).all(), p
+        session = data.session(folder, files=["trials.htsv", "frames.trajectories.htsv", "frames.trialInfo.htsv"])
+        frames, trials, towers = steps.session_steps(session)
+        maze = data.maze_graph(info)
+
+        # every step is along a corridor, and each trial's reward step is at its goal
+        for here, there in zip(towers[:-1], towers[1:]):
+            assert maze.has_edge(here, there), folder
+        assert (towers[trials.reward_step] == trials.goal).all(), folder
+        assert (np.diff(trials.reward_time) > 0).all(), folder
+
+        # extra moves beyond the shortest path
         moves = trials.reward_step - trials.cue_step
-        excess = moves - [nx.shortest_path_length(G, towers[c], g) for c, g in zip(trials.cue_step, trials.goal)]
-        assert (excess >= 0).all() and (excess % 2 == 0).all(), p  # the grid is bipartite
+        shortest = []
+        for cue_step, goal in zip(trials.cue_step, trials.goal):
+            shortest.append(nx.shortest_path_length(maze, towers[cue_step], goal))
+        excess = moves - shortest
+        assert (excess >= 0).all() and (excess % 2 == 0).all(), folder  # the grid is bipartite
+
         nav = frames[frames.nav]
-        assert (nav.future_lag >= 0).all() and (nav.past_lag.dropna() >= 0).all(), p
-        assert (nav.future_lag <= nav.trial.map(trials.set_index("trial").reward_step - trials.set_index("trial").cue_step)).all(), p
+        assert (nav.future_lag >= 0).all() and (nav.past_lag.dropna() >= 0).all(), folder
+        moves_of_trial = trials.set_index("trial").reward_step - trials.set_index("trial").cue_step
+        assert (nav.future_lag <= nav.trial.map(moves_of_trial)).all(), folder

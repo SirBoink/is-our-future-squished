@@ -15,9 +15,9 @@ def test_lockbox_split():
 
     """
     ok = locked = 0
-    for p in data.sessions("ephys") + data.sessions("opto"):
+    for folder in data.sessions("ephys") + data.sessions("opto"):
         try:
-            data.session(p, files=[])
+            data.session(folder, files=[])
             ok += 1
         except PermissionError:
             locked += 1
@@ -31,8 +31,8 @@ def test_unlock_opens_lockbox():
 
 def test_maze_graph():
     info = data.session(data.sessions("ephys")[0], files=[])["session_info.json"]
-    g = data.maze_graph(info)
-    assert (g.number_of_nodes(), g.number_of_edges()) == (49, 52)
+    maze = data.maze_graph(info)
+    assert (maze.number_of_nodes(), maze.number_of_edges()) == (49, 52)
 
 
 def test_mazes_match_doohan():
@@ -42,12 +42,14 @@ def test_mazes_match_doohan():
     the reference is the opto maze_info.json, which only has maze_1 and maze_2 (not the rooms maze).
 
     """
-    ref = data._load(data.ROOT / "opto_dataset/data_opto/experiment_info/maze_info.json")
-    for p in data.sessions("ephys") + data.sessions("opto"):
+    reference = data._load(data.ROOT / "opto_dataset/data_opto/experiment_info/maze_info.json")
+    for folder in data.sessions("ephys") + data.sessions("opto"):
         try:
-            info = data.session(p, files=[])["session_info.json"]
+            info = data.session(folder, files=[])["session_info.json"]
         except PermissionError:
             continue
-        expected = {frozenset(e.split("-")) for e in ref[info["maze_name"]]["structure"]}
-        assert {frozenset(e) for e in data.maze_graph(info).edges} == expected, p
+        # corridors as unordered tower pairs, so "C2-D2" and "D2-C2" are the same
+        expected = {frozenset(corridor.split("-")) for corridor in reference[info["maze_name"]]["structure"]}
+        found = {frozenset(edge) for edge in data.maze_graph(info).edges}
+        assert found == expected, folder
 

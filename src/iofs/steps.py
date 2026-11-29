@@ -18,9 +18,11 @@ def tower_steps(pos):
 
     """
     pos = pd.Series(pos)
-    tower = pos.where(~pos.str.contains("-")).ffill()
-    new = tower.ne(tower.shift()) & tower.notna()
-    return new.cumsum().to_numpy() - 1, tower[new].to_numpy()
+    on_bridge = pos.str.contains("-")
+    tower = pos.where(~on_bridge).ffill()  # bridge frames take the last tower entered
+    new_step = tower.ne(tower.shift()) & tower.notna()  # True on the first frame at a new tower
+    step = new_step.cumsum().to_numpy() - 1
+    return step, tower[new_step].to_numpy()
 
 
 def session_steps(d):
@@ -36,22 +38,55 @@ def session_steps(d):
     trials has the valid trials with their cue_step and reward_step. towers is the tower of every step.
 
     """
-    tr, fi, T = d["frames.trajectories.htsv"], d["frames.trialInfo.htsv"], d["trials.htsv"]
-    assert len(tr) == len(fi)
-    step, towers = tower_steps(tr["maze_position", "simple"])
-    t = tr["time"].to_numpy()
-    cue, rew, erc = (T["time", c].to_numpy() for c in ["cue", "reward", "end_reward_consumption"])
-    ok = (rew >= cue) & (erc >= rew)
-    assert cue[ok].min() >= t[0]
+    trajectories = d["frames.trajectories.htsv"]  # one row per camera frame
+    trial_info = d["frames.trialInfo.htsv"]  # one row per camera frame
+    trials_table = d["trials.htsv"]  # one row per trial
+    assert len(trajectories) == len(trial_info)
 
-    def at(x):
-        return step[np.searchsorted(t, x, side="right") - 1]
+    step, towers = tower_steps(trajectories["maze_position", "simple"])  # step has shape (frames,)
+    frame_times = trajectories["time"].to_numpy()
 
-    trials = pd.DataFrame({"trial": T["trial"][ok].to_numpy(), "goal": T["goal"][ok].to_numpy(),
-                           "cue_step": at(cue[ok]), "reward_step": at(rew[ok]), "reward_time": rew[ok]})
-    frames = pd.DataFrame({"time": t, "step": step, "trial": fi["trial"].to_numpy(),
-                           "nav": (fi["trial_phase"] == "navigation").to_numpy() & fi["trial"].isin(trials.trial).to_numpy()})
-    last = np.searchsorted(trials.reward_time, t, side="right") - 1
-    frames["past_lag"] = np.where(last >= 0, step - trials.reward_step.to_numpy()[last], np.nan)
-    frames["future_lag"] = (frames.trial.map(trials.set_index("trial").reward_step) - step).where(frames.nav)
+    # event times, one per trial
+    cue = trials_table["time", "cue"].to_numpy()
+    reward = trials_table["time", "reward"].to_numpy()
+    end_of_consumption = trials_table["time", "end_reward_consumption"].to_numpy()
+    valid = (reward >= cue) & (end_of_consumption >= reward)
+    assert cue[valid].min() >= frame_times[0]
+
+    def step_at(times):
+        """
+        times = event times (s)
+
+        returns the step the mouse was on at each time (the step of the last frame at or before it).
+
+        """
+        last_frame = np.searchsorted(frame_times, times, side="right") - 1
+        return step[last_frame]
+
+    trials = pd.DataFrame({
+        "trial": trials_table["trial"][valid].to_numpy(),
+        "goal": trials_table["goal"][valid].to_numpy(),
+        "cue_step": step_at(cue[valid]),
+        "reward_step": step_at(reward[valid]),
+        "reward_time": reward[valid],
+    })
+
+    is_navigation = (trial_info["trial_phase"] == "navigation").to_numpy()
+    in_valid_trial = trial_info["trial"].isin(trials.trial).to_numpy()
+    frames = pd.DataFrame({
+        "time": frame_times,
+        "step": step,
+        "trial": trial_info["trial"].to_numpy(),
+        "nav": is_navigation & in_valid_trial,
+    })
+
+    # past lag: steps since the most recent reward, NaN before the first reward
+    last_reward = np.searchsorted(trials.reward_time, frame_times, side="right") - 1  # index into trials, -1 if none
+    steps_since_reward = step - trials.reward_step.to_numpy()[last_reward]
+    frames["past_lag"] = np.where(last_reward >= 0, steps_since_reward, np.nan)
+
+    # future lag: steps until this trial's reward, nav frames only
+    reward_step_of_trial = trials.set_index("trial").reward_step
+    steps_until_reward = frames.trial.map(reward_step_of_trial) - step
+    frames["future_lag"] = steps_until_reward.where(frames.nav)
     return frames, trials, towers

@@ -41,9 +41,10 @@ def overrides(argv, defaults):
     returns (a copy of defaults with the changes, the list of key=value strings that were applied).
 
     """
-    out, used = dict(defaults), []
-    for a in argv:
-        key, _, value = a.partition("=")
+    out = dict(defaults)
+    used = []
+    for argument in argv:
+        key, _, value = argument.partition("=")
         if value and key in defaults:
             out[key] = type(defaults[key])(value)
             used.append(f"{key}={value}")
@@ -61,9 +62,17 @@ def label(params):
     returns the name, which is "main" for the pre-registered setting.
 
     """
-    diff = [f"{k}={v:g}" if isinstance(v, float) else f"{k}={v}"  # 2.0 is written as 2
-            for k, v in params.items() if k not in PRECISION and v != DEFAULTS.get(k)]
-    return "_".join(diff) or "main"
+    changed = []
+    for key, value in params.items():
+        if key in PRECISION or value == DEFAULTS.get(key):
+            continue
+        if isinstance(value, float):
+            changed.append(f"{key}={value:g}")  # 2.0 is written as 2
+        else:
+            changed.append(f"{key}={value}")
+    if not changed:
+        return "main"
+    return "_".join(changed)
 
 
 def one_trial(n_moves, s, k, tau, sigma, at):
@@ -81,13 +90,17 @@ def one_trial(n_moves, s, k, tau, sigma, at):
     returns (bank, control), each an (n_moves + 1, cells) array where row i is the trial's i-th step.
 
     """
-    f = np.zeros(n_moves + 1)
+    f = np.zeros(n_moves + 1)  # one entry per step of the trial
     if at == "start":
         f[0] = 1
-        return bank.post(bank.past(f, s), s, k)[0], bank.fixed_past(f, tau, sigma)
+        bank_response = bank.post(bank.past(f, s), s, k)[0]
+        control_response = bank.fixed_past(f, tau, sigma)
+        return bank_response, control_response
     assert at == "end"
     f[-1] = 1
-    return bank.post(bank.future(f, s), s, k)[0], bank.fixed_future(f, tau, sigma)
+    bank_response = bank.post(bank.future(f, s), s, k)[0]
+    control_response = bank.fixed_future(f, tau, sigma)
+    return bank_response, control_response
 
 
 def measure_cells(lag, dur, counts, half_a, n_lags, min_seconds):
@@ -109,20 +122,28 @@ def measure_cells(lag, dur, counts, half_a, n_lags, min_seconds):
 
     """
     lags = np.arange(n_lags)
-    curves = []
-    for h in (half_a, ~half_a):
-        occ = np.bincount(lag[h], dur[h], minlength=n_lags)[:n_lags]
-        onehot = (lag[h][None, :] == lags[:, None]).astype(float)
-        cur = (onehot @ counts[h]) / np.where(occ > 0, occ, 1)[:, None]
-        cur[occ < min_seconds] = np.nan
-        curves.append(cur)
-    a, b = curves
-    if np.isnan(a).all() or np.isnan(b).all():
-        return np.full(b.shape[1], -1), np.full(b.shape[1], np.nan), b
-    pref = np.nanargmax(a, axis=0)
-    base = np.nanpercentile(b, 10, axis=0)
-    width = np.array([measure.width(b[:, j], base[j], pref[j])[1] for j in range(b.shape[1])])
-    return pref, width, b
+    curves = []  # one per half, each of shape (lags, cells)
+    for in_half in (half_a, ~half_a):
+        half_lags = lag[in_half]  # shape (step-visits in this half,)
+        time_at_lag = np.bincount(half_lags, dur[in_half], minlength=n_lags)[:n_lags]  # seconds, shape (lags,)
+        # is_lag[i, v] is 1 if step-visit v has lag i. shape (lags, step-visits in this half)
+        is_lag = (half_lags[None, :] == lags[:, None]).astype(float)
+        spikes_at_lag = is_lag @ counts[in_half]  # shape (lags, cells)
+        safe_time = np.where(time_at_lag > 0, time_at_lag, 1)  # avoids dividing by 0, those lags become NaN below
+        curve = spikes_at_lag / safe_time[:, None]  # spikes per second
+        curve[time_at_lag < min_seconds] = np.nan
+        curves.append(curve)
+    curve_a, curve_b = curves
+    n_cells = curve_b.shape[1]
+    if np.isnan(curve_a).all() or np.isnan(curve_b).all():
+        return np.full(n_cells, -1), np.full(n_cells, np.nan), curve_b
+
+    preferred_lag = np.nanargmax(curve_a, axis=0)  # shape (cells,)
+    background = np.nanpercentile(curve_b, 10, axis=0)  # shape (cells,)
+    widths = []
+    for cell in range(n_cells):
+        widths.append(measure.width(curve_b[:, cell], background[cell], preferred_lag[cell])[1])
+    return preferred_lag, np.array(widths), curve_b
 
 
 def group(pref, lag_min, mid, hi):
@@ -136,7 +157,9 @@ def group(pref, lag_min, mid, hi):
 
     """
     pref = np.asarray(pref)
-    return np.select([(pref >= lag_min) & (pref < mid), (pref >= mid) & (pref <= hi)], ["near", "far"], "out")
+    is_near = (pref >= lag_min) & (pref < mid)
+    is_far = (pref >= mid) & (pref <= hi)
+    return np.select([is_near, is_far], ["near", "far"], "out")
 
 
 def widening(cells, lag_min, mid, hi):
@@ -154,9 +177,15 @@ def widening(cells, lag_min, mid, hi):
 
     """
     labels = group(cells.pref, lag_min, mid, hi)
-    g = cells[labels != "out"].assign(group=labels[labels != "out"])
-    med = g.groupby(["mouse", "direction", "draw", "split", "population", "group"]).width.median().unstack("group")
-    out = (med.far - med.near).unstack("population")
+    compared = labels != "out"
+    grouped_cells = cells[compared].assign(group=labels[compared])
+
+    # median width of the near and of the far cells. one row per (mouse, direction, draw, split, population)
+    medians = grouped_cells.groupby(["mouse", "direction", "draw", "split", "population", "group"]).width.median()
+    medians = medians.unstack("group")
+
+    # far minus near, with the populations side by side as columns
+    out = (medians.far - medians.near).unstack("population")
     out["difference"] = out.bank - out.control
     return out
 
@@ -175,9 +204,12 @@ def pick_cells(session, cell, n, rng):
     returns a True/False mask over the rows.
 
     """
-    code = pd.factorize(np.asarray(session))[0]
-    key = code * 100_000 + np.asarray(cell)
-    ids = pd.DataFrame({"code": code, "key": key}).drop_duplicates("key")
-    ids["r"] = rng.random(len(ids))
-    keep = ids.key[ids.groupby("code").r.rank(method="first") <= n]
-    return np.isin(key, keep)
+    session_number = pd.factorize(np.asarray(session))[0]
+    cell_id = session_number * 100_000 + np.asarray(cell)  # unique per (session, cell)
+    unique_cells = pd.DataFrame({"session": session_number, "cell_id": cell_id}).drop_duplicates("cell_id")
+
+    # give every cell a random number, and keep the n lowest per session
+    unique_cells["random"] = rng.random(len(unique_cells))
+    rank_in_session = unique_cells.groupby("session").random.rank(method="first")
+    kept_ids = unique_cells.cell_id[rank_in_session <= n]
+    return np.isin(cell_id, kept_ids)

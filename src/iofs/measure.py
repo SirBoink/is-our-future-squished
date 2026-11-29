@@ -20,14 +20,25 @@ def width(curve, base=0.0, peak=None):
     returns (peak lag, width).
 
     """
-    c = np.asarray(curve, float) - base
-    p = int(np.nanargmax(c)) if peak is None else int(peak)
-    h = c[p] / 2
-    stop = np.isnan(c) | (c < h)
-    left, right = np.flatnonzero(stop[:p]), p + np.flatnonzero(stop[p:])
-    if not c[p] > 0 or len(left) == 0 or len(right) == 0:
-        return p, np.nan
-    i, j = left[-1], right[0]
-    if np.isnan(c[i]) or np.isnan(c[j]):  # the data ran out before the field dropped to half
-        return p, np.nan
-    return p, (j - (h - c[j]) / (c[j - 1] - c[j])) - (i + (h - c[i]) / (c[i + 1] - c[i]))
+    height = np.asarray(curve, float) - base  # shape (lags,), the curve above the background
+    if peak is None:
+        peak = int(np.nanargmax(height))
+    else:
+        peak = int(peak)
+    half = height[peak] / 2
+
+    # the lags where the walk outward has to stop: below half height, or no data
+    stops = np.isnan(height) | (height < half)
+    stops_left = np.flatnonzero(stops[:peak])
+    stops_right = peak + np.flatnonzero(stops[peak:])
+    if not height[peak] > 0 or len(stops_left) == 0 or len(stops_right) == 0:
+        return peak, np.nan
+
+    left, right = stops_left[-1], stops_right[0]  # the first stop on each side of the peak
+    if np.isnan(height[left]) or np.isnan(height[right]):  # the data ran out before the field dropped to half
+        return peak, np.nan
+
+    # where the curve crosses half height, interpolated between the stop and its neighbour towards the peak
+    right_crossing = right - (half - height[right]) / (height[right - 1] - height[right])
+    left_crossing = left + (half - height[left]) / (height[left + 1] - height[left])
+    return peak, right_crossing - left_crossing

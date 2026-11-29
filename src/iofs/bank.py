@@ -22,10 +22,12 @@ def past(f, s):
 
     """
     f = np.asarray(f, float)
-    F = np.empty(f.shape + s.shape)
-    prev = 0.0
+    F = np.empty(f.shape + s.shape)  # shape (steps, ..., rates)
+    decay = np.exp(-s)  # how much of the bank is left after one step, one value per rate
+    previous = 0.0
     for t in range(len(f)):
-        F[t] = prev = np.exp(-s) * prev + f[t, ..., None]
+        F[t] = decay * previous + f[t, ..., None]
+        previous = F[t]
     return F
 
 
@@ -60,11 +62,13 @@ def post(F, s, k):
 
     """
     assert k >= 1
-    D = F
+    D = F  # becomes the k-th derivative of F with respect to s
     for _ in range(k):
         D = np.gradient(D, s, axis=-1)
     R = (-1) ** k / factorial(k) * s ** (k + 1) * D
-    return R[..., k:-k], (k / s)[k:-k]
+    readout = R[..., k:-k]  # the k rates at each end are dropped
+    tau_star = (k / s)[k:-k]
+    return readout, tau_star
 
 
 def rates(k, lag_min=2, lag_max=30, per_decade=80):
@@ -82,9 +86,10 @@ def rates(k, lag_min=2, lag_max=30, per_decade=80):
     returns the sorted array of rates.
 
     """
-    n = round(np.log10(lag_max / lag_min) * per_decade) + 1
-    r = (lag_max / lag_min) ** (1 / (n - 1))
-    return np.sort(k / (lag_min * r ** np.arange(-k, n + k)))
+    n_cells = round(np.log10(lag_max / lag_min) * per_decade) + 1
+    ratio = (lag_max / lag_min) ** (1 / (n_cells - 1))  # each tau* is this many times the one before
+    tau_star = lag_min * ratio ** np.arange(-k, n_cells + k)  # includes the k extra cells at each end
+    return np.sort(k / tau_star)
 
 
 def fixed_past(f, tau, sigma):
@@ -101,9 +106,11 @@ def fixed_past(f, tau, sigma):
 
     """
     f = np.asarray(f, float)
-    R = np.zeros(f.shape + tau.shape)
-    for j in range(1, min(len(f), int(tau.max() + 10 * sigma) + 1)):  # anything further is below e^-50
-        R[j:] += f[:-j, ..., None] * np.exp(-(j - tau) ** 2 / (2 * sigma ** 2))
+    R = np.zeros(f.shape + tau.shape)  # shape (steps, ..., cells)
+    furthest = min(len(f) - 1, int(tau.max() + 10 * sigma))  # anything further is below e^-50
+    for j in range(1, furthest + 1):  # j = how many steps ago the event was
+        response_to_one_event = np.exp(-(j - tau) ** 2 / (2 * sigma ** 2))  # one value per cell
+        R[j:] += f[:-j, ..., None] * response_to_one_event
     return R
 
 
@@ -134,9 +141,14 @@ def control_sigma(k, s, rule="mid"):
     """
     f = np.zeros(int(10 * k / s.min()))  # long enough for the slowest cell's far flank
     f[0] = 1
-    R, tau = post(past(f, s), s, k)
-    w = np.array([measure.width(r)[1] for r in R.T])
+    R, tau = post(past(f, s), s, k)  # R has shape (steps, cells)
+    widths = []
+    for cell_response in R.T:
+        widths.append(measure.width(cell_response)[1])
+    widths = np.array(widths)
     if rule == "mid":
-        return w[np.argmin(np.abs(np.log(tau) - np.log(tau).mean()))] / FWHM
+        log_tau = np.log(tau)
+        middle_cell = np.argmin(np.abs(log_tau - log_tau.mean()))
+        return widths[middle_cell] / FWHM
     assert rule == "mean"
-    return w.mean() / FWHM
+    return widths.mean() / FWHM

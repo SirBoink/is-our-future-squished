@@ -70,9 +70,9 @@ def session(path, unlock=False, files=FILES):
     if is_lockbox(info) and not unlock:
         raise PermissionError(f"{path} is lockbox (DECISIONS.md D1, D2). unlock=True only after FREEZE.md exists.")
     out = {"session_info.json": info}
-    for f in files:
-        if (path / f).exists():
-            out[f] = _load(path / f)
+    for filename in files:
+        if (path / filename).exists():
+            out[filename] = _load(path / filename)
     return out
 
 
@@ -85,7 +85,10 @@ def maze_graph(info):
     returns a networkx Graph.
 
     """
-    return nx.Graph(e.split("-") for e in info["maze_structure"])
+    corridors = []  # each corridor is a pair of towers, like ("C2", "D2")
+    for corridor in info["maze_structure"]:  # written like "C2-D2"
+        corridors.append(corridor.split("-"))
+    return nx.Graph(corridors)
 
 
 def _load(filepath):
@@ -104,12 +107,16 @@ def _load(filepath):
         with open(filepath) as f:
             return json.load(f)
     if name.endswith(".htsv"):
-        df = pd.read_csv(filepath, sep="\t")
-        if any("." in c for c in df.columns):
-            tuples = [tuple(c.split(".")) for c in df.columns]
-            n = max(len(t) for t in tuples)
-            df.columns = pd.MultiIndex.from_tuples([t + ("",) * (n - len(t)) for t in tuples])
-        return df
+        table = pd.read_csv(filepath, sep="\t")
+        if any("." in column for column in table.columns):
+            # "time.cue" becomes ("time", "cue"). shorter names are padded with "" so every tuple has the same length.
+            parts = [tuple(column.split(".")) for column in table.columns]
+            depth = max(len(p) for p in parts)
+            padded = []
+            for p in parts:
+                padded.append(p + ("",) * (depth - len(p)))
+            table.columns = pd.MultiIndex.from_tuples(padded)
+        return table
     if name.endswith(".npy"):
         return np.load(filepath)
     raise ValueError(f"File {name} not recognised")
