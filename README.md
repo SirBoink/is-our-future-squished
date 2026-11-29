@@ -1,31 +1,40 @@
-# squish 
+# iofs
 
-Bachelor thesis in computational neuroscience, on the Doohan et. al. (2026) dataset. 
+is our future squished?
 
-## Setup 
+bachelor thesis, comp neuro. time cells squish the past: sharp for recent, blurry for long ago.
+does mFC do the same for the future? data from doohan et al. (2026), mice walking to rewards in a maze.
 
-pixi install 
+## experiments
 
+- `experiments/exp1/` can we even measure widening tuning on real mouse paths? yes, in both directions and all six mice.
+  it underestimates widening, it doesn't invent it.
 
-pixi run python -c "import squish" 
+## setup
 
+    pixi install
+    pixi run check
 
-## data 
+## data
 
-the dataset is not in this repo 
+not in git. the loader expects a local copy at `dataset_doohan/` in the repo root, with the original layout.
+it holds only the files `data.py` loads (`FILES` + `session_info.json`) and `experiment_info/`, 15.3 GB:
 
-data loader expects it at: `/mnt/Enclosure/oxford thesis proj/doohan_dataset/doohan_et_al_2026/`
+    rsync -a -m --info=progress2 \
+      --include='/*/data_*/experiment_info/***' --include='*/' \
+      --include={trials.htsv,events.htsv,frames.trajectories.htsv,frames.trialInfo.htsv,spikes.times.npy,spikes.clusters.npy,clusters.metrics.htsv,session_info.json} \
+      --exclude='*' \
+      "<path to>/doohan_et_al_2026/" dataset_doohan/
 
-Part of the data is a sealed lockbox. the rooms maze and all opto stim days (see DECISIONS.md, D1–D2).
+part of the data is a sealed lockbox: the rooms maze and all opto stim days (DECISIONS.md, D1–D2).
+the loader refuses it unless called with `unlock=True`.
 
-The loader will refuse lockbox data unless called with `unlock=True`.
+## layout
 
-
-## Layout
-
-    src/squish/    analysis code (importable package)
-    experiments/   one script per test, written as `# %%` cells (like jupytext)
-    check/        pytest checks (run with `pixi run check`)
-    results/       generated output, not tracked
-    LOG.md         what I did, what I found, what comes next (newest first) ; day to day bookkeeping
+    src/iofs/      shared analysis code
+    experiments/   one folder per experiment (code, runs, readme)
+    check/         pytest checks
+    LOG.md         what i did, found, next
     DECISIONS.md   numbered decisions, never edited, only superseded
+
+every run writes `experiments/expN/runs/<tag>/` with `meta.json` (commit, settings) and `diff.patch`. commit first, then run.
