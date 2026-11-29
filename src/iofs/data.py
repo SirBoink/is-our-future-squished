@@ -1,7 +1,8 @@
 """
-Load Doohan et al. (2026) sessions.
+loads doohan et al. (2026) sessions from the local copy in dataset_doohan/.
 
-Lockbox sessions (rooms_maze, opto stim days) raise PermissionError unless session(..., unlock=True).
+lockbox sessions (rooms_maze and the opto stim days) raise a PermissionError unless you call
+session(..., unlock=True).
 
 _load() is adapted from GridMaze/core/get_sessions.py,
 Copyright 2026 PETER T. DOOHAN and contributors, BSD licence: see LICENSE-GridMaze.
@@ -13,35 +14,57 @@ import networkx as nx
 import numpy as np
 import pandas as pd
 
-ROOT = Path("/mnt/Enclosure/oxford thesis proj/doohan_dataset/doohan_et_al_2026")
+ROOT = Path(__file__).resolve().parents[2] / "dataset_doohan"  # local copy of the files below, see README
 DATA = {
     "ephys": ROOT / "ephys_dataset/data_ephys/processed_data",
     "opto": ROOT / "opto_dataset/data_opto/processed_data",
 }
-# lfp.*, UnitMatch/, frames.tracking.htsv, anatomy/ deliberately skipped
+# lfp.*, UnitMatch/, frames.tracking.htsv and anatomy/ are skipped on purpose
 FILES = ["trials.htsv", "events.htsv", "frames.trajectories.htsv", "frames.trialInfo.htsv",
          "spikes.times.npy", "spikes.clusters.npy", "clusters.metrics.htsv"]
 
 
 def sessions(dataset):
     """
-    All session folders of 'ephys' or 'opto', lockbox included (session() guards it).
-    
+    dataset = "ephys" or "opto"
+
+    the lockbox is included here, because session() is what guards it.
+
+    lists every session folder of a dataset.
+
+    returns a sorted list of paths.
+
     """
     base = DATA[dataset]
     if not base.exists():
-        raise FileNotFoundError(f"{base} not found. Is the Enclosure drive mounted?")
+        raise FileNotFoundError(f"{base} not found. Copy the dataset into dataset_doohan/ (see README).")
     return sorted(base.glob("*/*.maze"))
 
 
 def is_lockbox(info):
+    """
+    info = the session's session_info.json as a dict
+
+    tells whether a session is in the lockbox (DECISIONS.md D1, D2).
+
+    returns True or False.
+
+    """
     return info["maze_name"] == "rooms_maze" or info.get("stim") is True
 
 
 def session(path, unlock=False, files=FILES):
     """
-    Dict of filename -> data for one session. Opto sessions have no spike files; missing ones are skipped.
-    
+    path = the session folder
+    unlock = True to open a lockbox session
+    files = the files to load
+
+    opto sessions have no spike files, so files that are missing are skipped.
+
+    loads one session.
+
+    returns a dict of filename to data, which always has session_info.json.
+
     """
     info = _load(path / "session_info.json")
     if is_lockbox(info) and not unlock:
@@ -54,13 +77,27 @@ def session(path, unlock=False, files=FILES):
 
 
 def maze_graph(info):
+    """
+    info = the session's session_info.json as a dict
+
+    builds the maze as a graph of towers joined by corridors.
+
+    returns a networkx Graph.
+
+    """
     return nx.Graph(e.split("-") for e in info["maze_structure"])
 
 
 def _load(filepath):
     """
-    .json -> dict, .htsv -> DataFrame (MultiIndex from 'a.b' columns), .npy -> array.
-    
+    filepath = a .json, .htsv or .npy file
+
+    .htsv columns like "a.b" become a MultiIndex.
+
+    reads one file of the dataset.
+
+    returns a dict, a DataFrame or an array.
+
     """
     name = filepath.name
     if name.endswith(".json"):

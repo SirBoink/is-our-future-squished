@@ -1,16 +1,20 @@
-# %% [markdown]
-# # Exp 1, step 3: isolated-reward ground truth
-#
-# One reward, no trajectory. For every cell of the four populations: where it peaks and how wide it is
-# (measure.width) on the integer tower-step grid. This is the reference for how much widening was put in.
-# Main setting: k = 4, control sigma rule "mid". Supplementary: k in 1, 2, 4, 8 and rule "mean".
+"""
+experiment 1, the isolated-reward ground truth.
 
+there is one reward and no trajectory. for every cell of the four groups (bank and control, past and future) this
+finds where it peaks and how wide it is (measure.width) on the whole-step grid. this is the reference for how much
+widening was built in, and experiments/exp1/recover.py compares its measurements against it.
+
+the main setting is k = 4 with the control sigma rule "mid". k = 1, 2, 8 and the rule "mean" are extras.
+writes experiments/exp1/runs/isolated/ with reference.csv (every cell), summary.csv (slopes per setting) and two figures.
+
+"""
 # %%
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from squish import bank, measure, run
+from iofs import bank, measure, run
 
 PARAMS = {"k": [1, 2, 4, 8], "rule": ["mid", "mean"], "main": [4, "mid"],
           "lag_min": 2, "lag_max": 30, "per_decade": 80, "n_steps": 300}
@@ -20,9 +24,15 @@ out = run.start("exp1", "isolated", PARAMS)
 
 def isolated(k, rule):
     """
-    Response of every cell at lags 0..N-1 to one reward. Returns (tau*, sigma, {population: (lag, cell) array}).
+    k = the bank's sharpness
+    rule = the control sigma rule
 
-    Past: reward at step 0, row = steps since. Future: reward at a trial's last step, rows flipped so row = steps until.
+    for the past the reward is at step 0, so a row is steps since. for the future the reward is on a trial's last
+    step, and the rows are flipped so a row is steps until.
+
+    the response of every cell to one reward, at lags 0 to N-1.
+
+    returns (tau*, sigma, {group: (lag, cell) array}).
 
     """
     s = bank.rates(k, PARAMS["lag_min"], PARAMS["lag_max"], PARAMS["per_decade"])
@@ -49,27 +59,31 @@ for k in PARAMS["k"]:
                                         "tau_star": tau, "peak": peak, "width": width}))
 ref = pd.concat(tables, ignore_index=True)
 control = ref.population.str.endswith("control")
-ref["cut"] = control & (ref.tau_star - bank.FWHM * ref.sigma / 2 <= 1)  # near flank cut off by the silent lag 0
+ref["cut"] = control & (ref.tau_star - bank.FWHM * ref.sigma / 2 <= 1)  # the near flank is cut off by the silent lag 0
 ref.to_csv(out / "reference.csv", index=False)
 
 # %% [markdown]
-# ## Checks: the reference is what we meant to put in
+# ## checks: the reference is what we meant to build in
 
 # %%
 for (k, rule), (tau, resp) in curves.items():
-    assert np.allclose(resp["future_bank"], resp["past_bank"]), (k, rule)  # future = past mirrored
+    assert np.allclose(resp["future_bank"], resp["past_bank"]), (k, rule)  # the future is the past mirrored
     assert np.allclose(resp["future_control"], resp["past_control"]), (k, rule)
 assert ref.width.notna().all()  # every field has both flanks inside N steps
-assert ((ref.peak - ref.tau_star).abs()[~control] <= 1).all()  # bank: integer peak next to tau*
+assert ((ref.peak - ref.tau_star).abs()[~control] <= 1).all()  # bank cells peak on a whole step next to tau*
 assert (ref.peak == ref.tau_star.round())[control].all()
 uncut = control & ~ref.cut
-assert np.allclose(ref.width[uncut], bank.FWHM * ref.sigma[uncut], rtol=0.02)  # control: one width
+assert np.allclose(ref.width[uncut], bank.FWHM * ref.sigma[uncut], rtol=0.02)  # the control has one width
 assert (ref.width[ref.cut] < bank.FWHM * ref.sigma[ref.cut]).all()
 
 
 def slope(g):
     """
-    Log-log slope of width on tau*: 1 = width proportional to lag, 0 = constant.
+    g = a table of cells with the columns tau_star and width
+
+    the log-log slope of width on tau*. 1 means width is proportional to lag, and 0 means it is constant.
+
+    returns the slope.
 
     """
     return np.polyfit(np.log(g.tau_star), np.log(g.width), 1)[0]
@@ -80,25 +94,34 @@ for (k, rule, pop), g in ref.groupby(["k", "rule", "population"]):
     is_control = pop.endswith("control")
     rows.append({"k": k, "rule": rule, "population": pop, "sigma": g.sigma.iloc[0],
                  "slope_all": slope(g),
-                 "slope_clean": slope(g[~g.cut] if is_control else g[g.tau_star >= 8]),  # uncut / tau* >= 8 (integer grid)
+                 "slope_clean": slope(g[~g.cut] if is_control else g[g.tau_star >= 8]),  # uncut controls, bank tau* >= 8 (the whole-step grid coarsens below)
                  "n_cells": len(g), "n_cut": g.cut.sum(),
                  "full_width_from_tau": g.tau_star[~g.cut].min() if is_control else np.nan,
                  "width_min": g.width.min(), "width_max": g.width.max()})
 summary = pd.DataFrame(rows)
 bank_rows = ~summary.population.str.endswith("control")
-assert summary.slope_clean[bank_rows].between(0.97, 1.03).all()  # Weber
+assert summary.slope_clean[bank_rows].between(0.97, 1.03).all()  # weber
 assert (summary.slope_clean[~bank_rows].abs() < 0.01).all()
 summary.to_csv(out / "summary.csv", index=False)
 print(summary.round(3).to_string())
 
 # %% [markdown]
-# ## Figures. Past and future are identical (checked above), so one panel stands for both.
+# ## figures. past and future are identical (checked above), so one panel stands for both
 
 # %%
-BLUE, ORANGE = "#257de0", "#f47230"  # dataviz reference palette, validated (light mode)
+BLUE, ORANGE = "#257de0", "#f47230"  # the dataviz reference palette, validated for light mode
 
 
 def width_panel(ax, k, rule):
+    """
+    ax = the matplotlib axis
+    k, rule = the setting to plot
+
+    plots width against preferred lag for the bank and the control.
+
+    returns nothing, it draws on ax.
+
+    """
     g = ref[(ref.k == k) & (ref.rule == rule)]
     b, c = g[g.population == "past_bank"], g[g.population == "past_control"]
     ax.plot(b.tau_star, b.width, color=BLUE, lw=2, label="bank (Post)")
@@ -116,7 +139,7 @@ a1.legend(frameon=False)
 tau, resp = curves[k0, rule0]
 lag = np.arange(60)
 
-for x in (2, 8, 15, 30):  # spaced so the labels do not overlap
+for x in (2, 8, 15, 30):  # spaced out so the labels don't overlap
     i = np.argmin(np.abs(tau - x))
     for pop, col, ls in [("past_bank", BLUE, "-"), ("past_control", ORANGE, "--")]:
         r = resp[pop][:60, i]

@@ -1,7 +1,7 @@
 """
-Camera frames to tower steps (D8). One step per tower-to-tower move, from maze_position.simple.
+turns camera frames into tower steps (D8). one step is one tower-to-tower move, read from maze_position.simple.
 
-Bridge frames are attributed to the last tower entered. Tower -> bridge -> same tower is not considered a step.
+frames on a bridge count for the last tower the mouse entered. going tower -> bridge -> same tower is not a step.
 
 """
 import numpy as np
@@ -10,9 +10,11 @@ import pandas as pd
 
 def tower_steps(pos):
     """
-    pos: per-frame maze_position.simple labels ("C2" or bridge "C2-D2").
+    pos = the maze_position.simple label of every frame, a tower like "C2" or a bridge like "C2-D2"
 
-    Returns (step per frame, -1 before the first tower; tower per step).
+    numbers the steps along a path.
+
+    returns (the step of every frame, which is -1 before the first tower, and the tower of every step).
 
     """
     pos = pd.Series(pos)
@@ -23,12 +25,15 @@ def tower_steps(pos):
 
 def session_steps(d):
     """
-    One loaded session (data.session) -> (frames, trials, towers).
+    d = one loaded session (data.session)
 
-    frames: per frame time, step, trial, nav, past_lag (steps since the most recent reward),
-    future_lag (steps until this trial's reward, nav frames only). NaN where undefined.
-    trials: valid trials (D8 order filter) with cue_step and reward_step.
-    Dropped trials lose their reward pulse and their nav frames.
+    trials where reward < cue or ERC < reward are dropped (D8), and they lose their reward pulse and their nav frames.
+
+    puts steps, trials and lags together for one session.
+
+    returns (frames, trials, towers). frames has time, step, trial, nav, past_lag (steps since the most recent
+    reward) and future_lag (steps until this trial's reward, nav frames only), with NaN where a lag is undefined.
+    trials has the valid trials with their cue_step and reward_step. towers is the tower of every step.
 
     """
     tr, fi, T = d["frames.trajectories.htsv"], d["frames.trialInfo.htsv"], d["trials.htsv"]

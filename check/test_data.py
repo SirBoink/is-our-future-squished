@@ -1,17 +1,17 @@
 """
-Lockbox and data loader checks (DECISIONS.md D1, D2). Needs the Enclosure drive to be mounted.
+lockbox and data loader checks (DECISIONS.md D1, D2). these need the local copy in dataset_doohan/ (see README).
 
 """
 import pytest
 
-from squish import data
+from iofs import data
 
-pytestmark = pytest.mark.skipif(not data.ROOT.exists(), reason="Enclosure drive not mounted")
+pytestmark = pytest.mark.skipif(not data.ROOT.exists(), reason="dataset_doohan/ not found")
 
 
 def test_lockbox_split():
     """
-    Dev = 144 ephys + 210 opto pre-stim; lockbox = 66 rooms + 343 opto stim.
+    dev is 144 ephys + 210 opto pre-stim sessions, and the lockbox is 66 rooms + 343 opto stim sessions.
 
     """
     ok = locked = 0
@@ -37,8 +37,9 @@ def test_maze_graph():
 
 def test_mazes_match_doohan():
     """
-    Every development session's corridors should match Doohan's reference layout.
-    Reference: opto maze_info.json, which holds maze_1 and maze_2 only (not rooms-maze).
+    every development session's corridors should match doohan's reference layout.
+
+    the reference is the opto maze_info.json, which only has maze_1 and maze_2 (not the rooms maze).
 
     """
     ref = data._load(data.ROOT / "opto_dataset/data_opto/experiment_info/maze_info.json")

@@ -1,15 +1,16 @@
 """
-Experiment 1 summary: reads the finished exp1_recover runs in results/exp1/ and makes three extra views.
+experiment 1 summary. it reads the finished experiments/exp1/recover.py runs in experiments/exp1/runs/ and makes three extra views.
+these are exploratory follow-ups, they were not pre-registered.
 
-1. Across mice. The main run's result with each mouse as one data point: per-mouse values, their mean and spread,
-   how many mice are above zero, and future minus past per mouse.
-2. Realistic cell counts. The main number recomputed keeping only n random cells per session (n = 5, 10, 20),
-   repeated many times, to see whether the answer survives having as few tuned neurons as a real recording.
-3. Sensitivity. The main number for every run (other k, other width rule, other firing rates, past clamped to the
-   trial start), one dot per mouse, with what was built in for that setting.
+1. across mice. the main run's result with each mouse as one data point: the per-mouse values, their mean and
+   spread, how many mice are above zero, and future minus past per mouse.
+2. realistic cell counts. the main number is recomputed keeping only n random cells per session (n = 5, 10, 20),
+   many times over, to see whether the answer survives having as few tuned neurons as a real recording.
+3. sensitivity. the main number for every run (other k, other width rule, other firing rates, past clamped to the
+   trial start), with one dot per mouse and what was built in for that setting.
 
-The main run is the latest run with default settings (splits and draws may differ). Runs without truth.json
-(made before it existed, or crashed) are skipped. Writes its own results/exp1/<time>_summary/ folder.
+the main run is experiments/exp1/runs/main/. runs without truth.json (made before it existed, or crashed) are skipped.
+writes experiments/exp1/runs/summary/.
 
 """
 # %%
@@ -19,27 +20,17 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from squish import recover, run
-
-IGNORE = ("splits", "draws", "seed")  # settings that change precision
-
-
-def label(params):
-    """
-    A run's settings (dict) -> short name listing only what differs from the defaults, e.g. "k=2 rule=mean".
-
-    Returns "default" for the main setting.
-
-    """
-    diff = [f"{k}={v}" for k, v in params.items() if k not in IGNORE and v != recover.DEFAULTS.get(k)]
-    return " ".join(diff) or "default"
-
+from iofs import recover, run
 
 def per_mouse(folder):
     """
-    One run folder -> per-mouse main number with spikes (mean over splits and draws).
+    folder = the run folder
 
-    Returns a table with columns mouse, direction, bank, control, difference.
+    the numbers use spike noise and are averaged over splits and draws.
+
+    the per-mouse main number of one run.
+
+    returns a table with the columns mouse, direction, bank, control and difference.
 
     """
     t = pd.read_csv(folder / "primary.csv").query("noise == 'spikes'")
@@ -48,18 +39,19 @@ def per_mouse(folder):
 
 
 runs = []
-for folder in sorted((run.REPO / "results" / "exp1").glob("*_recover*")):
+for folder in sorted((run.REPO / "experiments" / "exp1" / "runs").iterdir()):
     if (folder / "truth.json").exists() and (folder / "primary.csv").exists():
         params = json.loads((folder / "meta.json").read_text())["params"]
-        runs.append({"folder": folder, "label": label(params), **json.loads((folder / "truth.json").read_text())})
-runs = pd.DataFrame(runs).drop_duplicates("label", keep="last")  # sorted by time, so the latest run per setting
-assert "default" in set(runs.label), "no finished default run with truth.json: run experiments/exp1_recover.py first"
-main = runs.set_index("label").loc["default"]
+        runs.append({"folder": folder, "label": recover.label(params), **json.loads((folder / "truth.json").read_text())})
+runs = pd.DataFrame(runs)
+assert runs.label.is_unique, "two run folders have the same settings"
+assert "main" in set(runs.label), "no finished main run with truth.json: run experiments/exp1/recover.py first"
+main = runs.set_index("label").loc["main"]
 out = run.start("exp1", "summary", {"runs": [str(f.name) for f in runs.folder], "main": main.folder.name})
 BLUE, ORANGE = "#257de0", "#f47230"
 
 # %% [markdown]
-# ## 1. Across mice (main run)
+# ## 1. across mice (main run)
 
 # %%
 pm = per_mouse(main.folder)
@@ -87,7 +79,7 @@ fig.tight_layout()
 fig.savefig(out / "fig_across_mice.png", dpi=150)
 
 # %% [markdown]
-# ## 2. Realistic cell counts (main run, spike draws only)
+# ## 2. realistic cell counts (main run, spike draws only)
 
 # %%
 cells = pd.read_pickle(main.folder / "cells.pkl").query("draw >= 0")
@@ -97,7 +89,7 @@ for n in (5, 10, 20):
     for rep in range(REPEATS):
         keep = recover.pick_cells(cells.session, cells.cell, n, rng)
         w = recover.widening(cells[keep], main.lag_min, main.mid, main.hi)
-        w = w.groupby(level=["mouse", "direction"]).difference.mean().reset_index()  # mean over splits and draws
+        w = w.groupby(level=["mouse", "direction"]).difference.mean().reset_index()  # the mean over splits and draws
         rows.append(w.assign(n=n, rep=rep))
 full = pm[["mouse", "direction", "difference"]].assign(n=95, rep=0)
 few = pd.concat(rows + [full], ignore_index=True)
@@ -126,12 +118,12 @@ fig.tight_layout()
 fig.savefig(out / "fig_cell_counts.png", dpi=150)
 
 # %% [markdown]
-# ## 3. Sensitivity check: every setting that has been run
+# ## 3. sensitivity: every setting that has been run
 
 # %%
 sens = pd.concat([per_mouse(r.folder).assign(label=r.label, truth=r.truth["difference"]) for r in runs.itertuples()])
 sens.to_csv(out / "sensitivity.csv", index=False)
-order = ["default"] + sorted(set(sens.label) - {"default"})
+order = ["main"] + sorted(set(sens.label) - {"main"})
 print(sens.groupby(["label", "direction"]).difference.agg(["mean", "min", "max"]).round(2).to_string())
 
 fig, axes = plt.subplots(2, 1, figsize=(max(8, 0.9 * len(order)), 8), sharex=True)

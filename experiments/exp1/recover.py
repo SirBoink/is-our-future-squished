@@ -1,15 +1,16 @@
 """
-Experiment 1, steps 3-5: can the width measurement recover what we built into fake cells?
+experiment 1: can the width measurement recover what we built into fake cells?
 
-Four groups of fake cells (bank and fixed-width control, each looking back to the last reward and ahead to the next)
-fire along the paths the six ephys mice actually ran on maze_1 and maze_2 (dev sessions). Each cell is measured
-exactly as a real neuron would be (pre-registered rules, LOG.md 2026-11-26). Then the measured widening is
-compared with what was built in (experiments/exp1_isolated.py).
+four groups of fake cells (bank and fixed-width control, each looking back to the last reward and ahead to the
+next) fire along the paths the six ephys mice actually ran on maze_1 and maze_2 (dev sessions). each cell is
+measured exactly the way a real neuron would be (the pre-registered rules in experiments/exp1/README.md). then the measured
+widening is compared with what was built in (experiments/exp1/isolated.py, which has to run first).
 
-Run with no arguments for the pre-registered main setting. Settings can be changed on the command line, e.g.
-`pixi run python experiments/exp1_recover.py k=2 rule=mean splits=3 draws=2` or `... past=clamped`
-(all settings and their defaults: squish.recover.DEFAULTS). Every run writes its own results/exp1/ folder:
-cells.pkl (every measured cell), primary.csv and truth.json (main number, measured vs built in),
+run it with no arguments for the pre-registered main setting. settings can be changed on the command line, like
+`pixi run python experiments/exp1/recover.py k=2 rule=mean splits=3 draws=2` or `... past=clamped` (all settings and their
+defaults are in iofs.recover.DEFAULTS). the run is named after the settings that differ from the defaults
+(recover.label), so the main setting writes experiments/exp1/runs/main/ and `k=2` writes experiments/exp1/runs/k=2/. each folder has
+cells.pkl (every measured cell), primary.csv and truth.json (the main number, measured and built in),
 measurable.csv, coverage_trials.csv and three figures.
 
 """
@@ -21,11 +22,11 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from squish import bank, data, recover, run, steps
+from iofs import bank, data, recover, run, steps
 
-P, used = recover.overrides(sys.argv[1:], recover.DEFAULTS)
+P, _ = recover.overrides(sys.argv[1:], recover.DEFAULTS)
 assert P["past"] in ("continuous", "clamped")
-TAG = "_".join(["recover"] + used)
+TAG = recover.label(P)
 out = run.start("exp1", TAG, P)
 rng = np.random.default_rng(P["seed"])
 K, LAGS = P["k"], np.arange(P["max_lag"] + 1)
@@ -34,27 +35,32 @@ sigma = bank.control_sigma(K, s, P["rule"])
 iso = np.zeros(300)
 iso[0] = 1
 iso_bank, tau = bank.post(bank.past(iso, s), s, K)
-iso_peak = iso_bank.max(0)  # bank cell's response at its favourite lag after one isolated reward
+iso_peak = iso_bank.max(0)  # each bank cell's response at its preferred lag after one isolated reward
 
 
 # %% [markdown]
-# ## Simulate: expected firing rate of every cell on every step-visit
-# A step-visit = the frames one trial spends on one step. All readouts are constant within a step-visit,
-# so its spike count is Poisson(rate x time spent), same as summing per-frame Poisson draws.
+# ## simulate: the expected firing rate of every cell on every step-visit
+# a step-visit is the frames one trial spends on one step. all readouts are constant within a step-visit,
+# so its spike count is poisson(rate x time spent), which is the same as summing per-frame poisson draws.
 
 # %%
 def simulate(p, info):
     """
-    One session folder p (and its session_info) -> two entries, one per direction ("past", "future").
+    p = the session folder
+    info = its session_info
 
-    Each entry holds, for every navigation step-visit: its trial, lag (moves since the last reward, or since the
-    trial start if past=clamped; moves until reward for the future), time spent (s), and every cell's firing rate
-    (Hz) for the bank and the control. Control cells are scaled so their average rate equals their bank partner's.
+    control cells are scaled so their average rate equals their bank partner's.
+
+    simulates every cell along one session's real path.
+
+    returns two entries, one per direction ("past", "future"). each one holds, for every navigation step-visit, its
+    trial, its lag (moves since the last reward, or since the trial start if past=clamped, and moves until reward
+    for the future), the time spent (s), and every cell's firing rate (Hz) for the bank and the control.
 
     """
     d = data.session(p, files=["trials.htsv", "frames.trajectories.htsv", "frames.trialInfo.htsv"])
     fr, tr, _ = steps.session_steps(d)
-    fr["dur"] = np.diff(fr.time.to_numpy(), append=fr.time.iloc[-1])  # time until the next frame
+    fr["dur"] = np.diff(fr.time.to_numpy(), append=fr.time.iloc[-1])  # the time until the next frame
     nav = fr[fr.nav]
     g = nav.groupby(["trial", "step"])
     assert (g.past_lag.nunique(dropna=False) == 1).all() and (g.future_lag.nunique() == 1).all()
@@ -63,7 +69,7 @@ def simulate(p, info):
 
     empty = {"bank": np.zeros((len(seg), len(tau))), "control": np.zeros((len(seg), len(tau)))}
     resp = {"past": empty, "future": {k: v.copy() for k, v in empty.items()}}
-    if P["past"] == "continuous":  # all rewards, whole session (D6)
+    if P["past"] == "continuous":  # every reward over the whole session counts (D6)
         pulses = np.bincount(tr.reward_step, minlength=fr.step.max() + 1).astype(float)
         resp["past"] = {"bank": bank.post(bank.past(pulses, s), s, K)[0][seg.step],
                         "control": bank.fixed_past(pulses, tau, sigma)[seg.step]}
@@ -82,11 +88,11 @@ def simulate(p, info):
     sims = []
     for direction, r in resp.items():
         lag = seg[f"{direction}_lag"]
-        keep = lag.notna().to_numpy()  # continuous past: no known previous reward before the session's first reward
+        keep = lag.notna().to_numpy()  # the continuous past has no known previous reward before the session's first reward
         dur = seg.dur.to_numpy()[keep]
         b = r["bank"][keep] / iso_peak * P["peak_hz"]
         c = r["control"][keep]
-        c = c * (dur @ b) / (dur @ c)  # each control cell: same mean rate as its bank partner (same tau*)
+        c = c * (dur @ b) / (dur @ c)  # each control cell gets the same mean rate as its bank partner (same tau*)
         assert np.allclose(dur @ b, dur @ c)
         sims.append({"mouse": info["subject_ID"], "session": f"{p.parent.name}/{p.name}", "direction": direction,
                      "trial": seg.trial.to_numpy()[keep], "lag": lag.to_numpy()[keep].astype(int), "dur": dur,
@@ -103,7 +109,7 @@ for p in data.sessions("ephys"):
 print(len(sims) // 2, "sessions")
 
 # %% [markdown]
-# ## Comparison range (rule 7), from coverage only
+# ## comparison range (rule 7), from coverage only
 
 # %%
 cov = pd.DataFrame([{"mouse": x["mouse"], "direction": x["direction"], "lag": l, "trial": f'{x["session"]}/{t}'}
@@ -119,27 +125,27 @@ print(f"comparison range {P['lag_min']}-{hi}, near/far split at {MID:.2f}")
 cov.groupby(["direction", "mouse", "lag"]).trial.nunique().to_csv(out / "coverage_trials.csv")
 
 # %% [markdown]
-# ## Measure (rules 1-6): split trials, count spikes, preferred lag on half A, width on half B
+# ## measure (rules 1-6): split the trials, count spikes, preferred lag on half A, width on half B
 
 # %%
 rows, tuning = [], {}
 for split in range(P["splits"]):
     halves = {}
     for x in sims:
-        if x["session"] not in halves:  # same trial split for past and future
+        if x["session"] not in halves:  # the same trial split is used for past and future
             trials = np.unique(np.concatenate([y["trial"] for y in sims if y["session"] == x["session"]]))
             halves[x["session"]] = rng.permutation(trials)[:len(trials) // 2]
         half_a = np.isin(x["trial"], halves[x["session"]])
         for pop, rate in x["rate"].items():
             mu = rate * x["dur"][:, None]
-            for draw in range(-1, P["draws"]):  # draw -1: expected counts, no spike noise
+            for draw in range(-1, P["draws"]):  # draw -1 is the expected counts, with no spike noise
                 counts = mu if draw < 0 else rng.poisson(mu).astype(float)
                 pref, width, curve_b = recover.measure_cells(x["lag"], x["dur"], counts, half_a, len(LAGS),
                                                              P["min_seconds_per_half"])
                 rows.append(pd.DataFrame({"mouse": x["mouse"], "session": x["session"], "direction": x["direction"],
                                           "population": pop, "split": split, "draw": draw, "cell": np.arange(len(tau)),
                                           "tau_star": tau, "pref": pref, "width": width}))
-                if split == 0 and draw == 0:  # averaged tuning curves (S8b-style), first split and draw
+                if split == 0 and draw == 0:  # averaged tuning curves (like doohan S8b), first split and draw only
                     tuning.setdefault((x["direction"], pop), []).append((pref, curve_b))
     print("split", split, "done")
 cells = pd.concat(rows, ignore_index=True)
@@ -147,10 +153,10 @@ cells.to_pickle(out / "cells.pkl")
 print("measurements dropped, half without usable data (session x direction x population x split x draw):",
       (cells.pref < 0).sum() // len(tau), "of", len(cells) // len(tau))
 e = cells[(cells.draw < 0) & (cells.direction == "future") & (cells.population == "bank") & (cells.tau_star < 8)]
-assert (e.pref - e.tau_star).abs().median() <= 1  # wiring check: noise-free near future cells peak where built
+assert (e.pref - e.tau_star).abs().median() <= 1  # wiring check: noise-free near future cells peak where they were built
 
 # %% [markdown]
-# ## Primary result (rule 8): (far - near median width), bank minus control, per mouse and direction
+# ## main result (rule 8): far minus near median width, bank minus control, per mouse and direction
 
 # %%
 cells["group"] = recover.group(cells.pref, P["lag_min"], MID, hi)
@@ -158,7 +164,7 @@ g = cells[cells.group != "out"]
 widen = recover.widening(cells, P["lag_min"], MID, hi)
 measurable = g[g.draw >= 0].assign(ok=g.width.notna()).groupby(["mouse", "direction", "population", "group"]).ok.mean().unstack(["population", "group"])
 
-ref = pd.read_csv(sorted((out.parent).glob("*_isolated/reference.csv"))[-1])  # latest isolated run
+ref = pd.read_csv(out.parent / "isolated" / "reference.csv")  # from experiments/exp1/isolated.py
 ref = ref[(ref.k == K) & (ref.rule == P["rule"]) & ref.population.str.startswith("past")]
 rm = ref.assign(group=recover.group(ref.tau_star, P["lag_min"], MID, hi)).query("group != 'out'")
 rm = rm.groupby(["population", "group"]).width.median().unstack("group")
@@ -178,10 +184,10 @@ print(summary.round(2).to_string())
 print(measurable.round(2).to_string())
 
 # %% [markdown]
-# ## Figures
+# ## figures
 
 # %%
-BLUE, ORANGE = "#257de0", "#f47230"  # validated pair (dataviz reference palette, light mode)
+BLUE, ORANGE = "#257de0", "#f47230"  # the dataviz reference palette, validated for light mode
 mice = sorted(cells.mouse.unique())
 PAST = "moves since trial start" if P["past"] == "clamped" else "moves since last reward"
 

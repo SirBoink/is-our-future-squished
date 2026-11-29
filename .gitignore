@@ -1,11 +1,14 @@
+#folders
 .pixi/
-results/
 scratch/
 __pycache__/
 .ipynb_checkpoints/
-*.kate-swp
+dataset_doohan/
 docs/
 
+#others
+*.kate-swp
+*.pkl
 
 # pixi environments
 .pixi/*

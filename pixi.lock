@@ -3129,5 +3129,5 @@ packages:
   size: 119208
   timestamp: 1792758382821
 - pypi: ./
-  name: squish
+  name: iofs
   requires_python: '>=3.12'

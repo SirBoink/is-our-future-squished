@@ -1,7 +1,7 @@
 [project]
 authors = [{name = "vishnu"}]
 dependencies = []
-name = "squish"
+name = "iofs"
 requires-python = ">= 3.12"
 version = "0.1.0"
 
@@ -14,7 +14,7 @@ channels = ['conda-forge']
 platforms = ['linux-64']
 
 [tool.pixi.pypi-dependencies]
-squish = { path = ".", editable = true }
+iofs = { path = ".", editable = true }
 
 [tool.pixi.tasks]
 check = "pytest check"
