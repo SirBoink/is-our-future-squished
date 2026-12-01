@@ -102,15 +102,19 @@ def readouts(f, grid, kind):
 
 def trial_input(f, grid, kind):
     """
-    f, grid and kind are the same as in readouts().
+    f and grid are the same as in readouts().
+    kind = "bank", "exact", "fixed", or "present" for the present only, with no past or future (the geometry
+    baseline of the score, D17)
 
     the present goes in directly, because every readout is 0 at lag 0 (D10).
 
     puts together the learner's input for one trial.
 
-    returns an array shaped (steps, features + 2 x features x cells).
+    returns an array shaped (steps, features + 2 x features x cells), or (steps, features) for "present".
 
     """
+    if kind == "present":
+        return f
     past, future = readouts(f, grid, kind)
     steps = len(f)
     return np.concatenate([f, past.reshape(steps, -1), future.reshape(steps, -1)], axis=1)

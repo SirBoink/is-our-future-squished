@@ -125,7 +125,46 @@ its segment or glue.
 A and B have known answers. Segments are cut from the session's own trials because random maze
 paths almost never lie on the way to a real goal (B used them on 0% of moves).
 
+## D15 (2026-12-01) Cell budget
+- The bank is computed on the dense rates from `bank.rates()`, then 10 log-spaced cells are kept
+per feature (tau* 2 to 30), for every k (`features.make_grid`).
+- The controls use the same 10 lags. Exact-lag cells use them rounded to whole moves
+(2, 3, 4, 5, 7, 9, 12, 16, 22, 30).
+- Robustness check: 5 and 20 cells, reported, never used to re-pick.
+- Reason:  80 rates per decade (95 cells per feature) is only there for post()'s accuracy and
+gives ~10k redundant dims. Spacing cells by their width (neighbours crossing at half height)
+leaves only 3 cells at k = 4, because a cell is wider than its own tau*, and exact lags on 3
+cells would lose by construction. With an equal budget, exact lags leave gaps at far lags and
+compressed cells don't, which is the comparison the claim is about.
+
+## D16 (2026-12-01) Dead units in the learner
+- Units start on K different random input moments.
+- A unit that wins no moment in a pass is restarted on the moments that fit their own winner
+worst (lowest cosine). No conscience penalty for now. It can be compared later.
+- Reason:  this is the default empty-cluster fix in MATLAB's and scikit-learn's k-means, and it
+has no settings. DeSieno's conscience (1988) pushes every unit toward winning 1/K of the time,
+which bends moment types that aren't equally common (glue was ~75% of agent B's moves), and it
+adds two settings to tune. It only touches dead units, so the learning rule itself stays local
+Hebbian. On agent data no unit was left dead at K = 10, 30, 100.
+
+## D17 (2026-12-01) Test 0 score
+- Each of agent B's steps is labelled by the move that brought the mouse there: its segment, or
+glue (`score.step_labels`).
+- On steps inside segments: AMI (Vinh, Epps & Bailey 2010), homogeneity and completeness
+(Rosenberg & Hirschberg 2007). On all steps: homogeneity for inside vs glue (`score.score`).
+- Baselines: the same learner on the present only (geometry), the exact-lag and fixed-width
+controls (D11), and shuffled units for the chance floor (`score.shuffled`).
+- Kinds are compared at the same K and the same seeds.
+- What counts as "clearly above" is set on agents only, before any mouse data (D4).
+- Reason:  AMI is the standard chance-corrected way to score a clustering against known labels.
+Homogeneity and completeness tell apart a level that tiles segments (one unit per position)
+from one that holds whole segments. Glue moves are all sorts of moves, so glue is only scored
+as inside vs outside, not for which. Towers alone already say a lot about segments, so the
+present-only learner is the baseline that matters.
+
 ## Open (must be decided before the first neural result)
 - Expert definition (7 vs 8 days)
 - Unit inclusion criteria
 - Brain region
+- A score for agent A without labels (does the learner find segment-like structure where there
+is none). Needed for the D14 pass rule.

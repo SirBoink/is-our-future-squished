@@ -28,3 +28,16 @@ what i did, what i found, what's next. experiment details live in each `experime
 ## 2026-11-29
 - did: renamed the project to iofs (is our future squished?). put each experiment in its own folder with its
   code, runs and readme. runs are named by setting now, not by time, and they're tracked in git.
+
+## 2026-12-01
+- did: built the test 0 agents (`agents.py`) and the base model: observations and readouts (`features.py`), the
+  normalisation and the competitive learner (`learner.py`), stacked levels with onset/offset feedback
+  (`levels.py`), and the test 0 score (`score.py`), each with checks. decisions D9 to D17.
+- found:
+  - random library segments almost never lie on the way to a real goal (B used them on 0% of moves), so
+    segments are cut from the session's own trials. B's share of moves inside segments goes 12, 21, 35, 52% for
+    5, 10, 20, 40 segments.
+  - spacing cells by their width leaves only 3 cells at k = 4, so it's a budget of 10 cells instead (D15).
+  - first look (one maze_1 session, 58 trials x 5, K = 30, 3 seeds, nothing tuned): AMI on agent B is ~0.48 for
+    the present only, ~0.49 for exact lags, ~0.73 for fixed width, ~0.70 for the bank. not a result yet.
+- next: a no-labels score for agent A, then the settings in order (cells, learner, feedback, B's settings).

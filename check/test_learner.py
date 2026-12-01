@@ -49,10 +49,16 @@ def test_train_finds_clusters():
     assert len(np.unique(unit)) == 3  # and every cluster to a different one
 
 
-def test_no_dead_units():
-    rng = np.random.default_rng(1)
-    X, label = clusters(rng, n_clusters=4)
+def test_dead_units_are_restarted():
+    # no noise, so every moment of a cluster is the same point. with seed 3 two units start on cluster 2 and two on
+    # cluster 3, so one of each pair can never win (it's a tie the other one always takes) and clusters 0 and 1 have
+    # no unit. only restarting the dead units on the worst-fitting moments can give every cluster its own unit.
+    rng = np.random.default_rng(3)
+    X, label = clusters(rng, n_clusters=4, noise=0)
     mean, sd = learner.fit_normaliser(X)
     Z = learner.normalise(X, mean, sd)
-    weights, changed = learner.train(Z, 6, rng)
-    assert len(np.unique(learner.winners(Z, weights))) == 6
+    weights, changed = learner.train(Z, 4, rng)
+    unit = learner.winners(Z, weights)
+    for cluster in range(4):
+        assert len(np.unique(unit[label == cluster])) == 1
+    assert len(np.unique(unit)) == 4

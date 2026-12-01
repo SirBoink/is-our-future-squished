@@ -68,8 +68,10 @@ def train(X, K, rng, eta=0.1, tolerance=0.01, max_passes=100):
     tolerance = stop once fewer than this fraction of moments changed winner since the last pass
     max_passes = stop here even if it hasn't settled
 
-    dead units (units that won no moment in a pass) are moved onto a random moment, the usual k-means fix. it's
-    used here instead of desieno's conscience, because it needs no extra settings.
+    dead units (units that won no moment in a pass) are restarted on the moments that fit their own winner worst,
+    like the default empty-cluster fix in matlab's and scikit-learn's k-means (D16). it's used instead of desieno's
+    conscience, which pushes every unit toward winning 1/K of the time and needs two extra settings. starting units
+    on real moments means it rarely fires (none left dead on agent data at K = 10, 30, 100).
 
     units start as K different random moments. every pass visits the moments in a new random order. the winner
     moves toward the moment, w <- w + eta (x - w), and is scaled back to unit length. after each pass every moment
@@ -93,8 +95,10 @@ def train(X, K, rng, eta=0.1, tolerance=0.01, max_passes=100):
 
         current = winners(X, weights)
         dead = np.setdiff1d(np.arange(K), current)
-        weights[dead] = X[rng.choice(len(X), size=len(dead), replace=False)]
         if len(dead) > 0:
+            fit_to_own_winner = np.sum(X * weights[current], axis=1)  # cosine of each moment to its winner, shape (moments,)
+            worst_fit = np.argsort(fit_to_own_winner)[:len(dead)]  # the moments furthest from their winner
+            weights[dead] = X[worst_fit]
             current = winners(X, weights)
 
         changed.append(np.mean(current != previous))
