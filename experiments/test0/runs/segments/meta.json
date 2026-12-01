@@ -1,0 +1,15 @@
+{
+  "commit": "74437e7c201f2340df7cae734b2734b7d8d7fbad",
+  "dirty": true,
+  "time": "2026-12-01T20:34:10",
+  "params": {
+    "k": 4,
+    "n_cells": 10,
+    "K": 30,
+    "n_levels": 3,
+    "seeds": 2,
+    "repeats": 5,
+    "threshold": 0.5,
+    "agent_seed": 0
+  }
+}

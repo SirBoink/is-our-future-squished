@@ -1,0 +1,10 @@
+{
+  "commit": "74437e7c201f2340df7cae734b2734b7d8d7fbad",
+  "dirty": false,
+  "time": "2026-12-01T20:34:00",
+  "params": {
+    "min_trials": 40,
+    "repeats": 5,
+    "seed": 0
+  }
+}
