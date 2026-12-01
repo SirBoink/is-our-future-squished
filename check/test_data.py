@@ -1,5 +1,6 @@
 """
-lockbox and data loader checks (DECISIONS.md D1, D2). these need the local copy in dataset_doohan/ (see README).
+checks for the lockbox and the data loader (see Decisions 1, 2), which need the local copy in dataset_doohan/
+(see README).
 
 """
 import pytest
@@ -11,7 +12,8 @@ pytestmark = pytest.mark.skipif(not data.ROOT.exists(), reason="dataset_doohan/ 
 
 def test_lockbox_split():
     """
-    dev is 144 ephys + 210 opto pre-stim sessions, and the lockbox is 66 rooms + 343 opto stim sessions.
+    The dev set is 144 ephys sessions plus 210 opto pre-stim sessions, and the lockbox is 66 rooms sessions plus
+    343 opto stim sessions.
 
     """
     ok = locked = 0
@@ -25,7 +27,8 @@ def test_lockbox_split():
 
 
 def test_unlock_opens_lockbox():
-    rooms = data.sessions("ephys")[0].parent / "2022-07-19.maze"  # m2, rooms_maze
+    # this session is m2 on the rooms_maze
+    rooms = data.sessions("ephys")[0].parent / "2022-07-19.maze"
     assert data.session(rooms, unlock=True, files=[])["session_info.json"]["maze_name"] == "rooms_maze"
 
 
@@ -37,18 +40,18 @@ def test_maze_graph():
 
 def test_mazes_match_doohan():
     """
-    every development session's corridors should match doohan's reference layout.
+    Every development session's corridors should match doohan's reference layout.
 
-    the reference is the opto maze_info.json, which only has maze_1 and maze_2 (not the rooms maze).
+    The reference is the opto maze_info.json, which only has maze_1 and maze_2 and not the rooms maze.
 
     """
-    reference = data._load(data.ROOT / "opto_dataset/data_opto/experiment_info/maze_info.json")
+    reference = data.load_file(data.ROOT / "opto_dataset/data_opto/experiment_info/maze_info.json")
     for folder in data.sessions("ephys") + data.sessions("opto"):
         try:
             info = data.session(folder, files=[])["session_info.json"]
         except PermissionError:
             continue
-        # corridors as unordered tower pairs, so "C2-D2" and "D2-C2" are the same
+        # corridors are compared as unordered tower pairs, so "C2-D2" and "D2-C2" are the same corridor
         expected = {frozenset(corridor.split("-")) for corridor in reference[info["maze_name"]]["structure"]}
         found = {frozenset(edge) for edge in data.maze_graph(info).edges}
         assert found == expected, folder

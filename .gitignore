@@ -10,6 +10,10 @@ docs/
 *.kate-swp
 *.pkl
 
+
 # pixi environments
 .pixi/*
 !.pixi/config.toml
+
+# my own working log, kept out of the repo
+LOG.md

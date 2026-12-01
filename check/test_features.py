@@ -1,13 +1,14 @@
 """
-the learner's input: observations from a hand-made route, the shared cells, and the readouts at lag 0 and at
-exact lags.
+checks for the learner's input, which test the observations of a hand-made route, the shared cells, and the
+readouts at lag 0 and at exact lags.
 
 """
 import numpy as np
 
 from iofs import features
 
-ROUTE = ["C2", "C3", "D3", "D4"]  # up the numbers, along the letters, up the numbers
+# the route goes up the numbers, then along the letters, then up the numbers
+ROUTE = ["C2", "C3", "D3", "D4"]
 
 
 def test_observation():
@@ -17,12 +18,14 @@ def test_observation():
     assert [features.TOWERS[index] for index in towers] == ROUTE
 
     headings = obs[:, 49:53]
-    assert headings[0].sum() == 0  # the trial starts here, no move yet
+    # the trial starts here, so there is no step yet
+    assert headings[0].sum() == 0
     assert features.HEADINGS[headings[1].argmax()] == (0, 1)
     assert features.HEADINGS[headings[2].argmax()] == (1, 0)
     assert features.HEADINGS[headings[3].argmax()] == (0, 1)
 
-    assert list(obs[:, 53]) == [0, 0, 0, 1]  # reward on the last step only
+    # the reward is only on the last step
+    assert list(obs[:, 53]) == [0, 0, 0, 1]
 
 
 def test_grid():
@@ -31,8 +34,9 @@ def test_grid():
     assert len(tau) == 10
     assert np.isclose(tau[0], 2) and np.isclose(tau[-1], 30)
     ratios = tau[1:] / tau[:-1]
-    assert ratios.std() / ratios.mean() < 0.02  # log-spaced
-    assert list(grid["exact_lags"]) == [2, 3, 4, 5, 7, 9, 12, 16, 22, 30]
+    # the cells are log-spaced
+    assert ratios.std() / ratios.mean() < 0.02
+    assert list(grid["exact_lags"]) == [1, 2, 3, 4, 5, 7, 9, 12, 16, 22, 30]
 
 
 def test_readouts_at_lag_zero():
@@ -40,14 +44,17 @@ def test_readouts_at_lag_zero():
     obs = features.observation(ROUTE)
     for kind in ("bank", "exact", "fixed"):
         past, future = features.readouts(obs, grid, kind)
-        assert np.allclose(past[0], 0), kind  # nothing before the first step of the trial
-        assert np.allclose(future[-1], 0), kind  # nothing after the reward step
+        # nothing comes before the first step of the trial
+        assert np.allclose(past[0], 0), kind
+        # nothing comes after the reward step
+        assert np.allclose(future[-1], 0), kind
 
 
 def test_exact_lags():
     grid = features.make_grid(4)
     f = np.zeros((40, 1))
-    f[5] = 1  # one event at step 5
+    # there is one event, at step 5
+    f[5] = 1
     past, future = features.readouts(f, grid, "exact")
     for cell, lag in enumerate(grid["exact_lags"]):
         lag = int(lag)

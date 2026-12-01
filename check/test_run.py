@@ -1,5 +1,5 @@
 """
-run.start writes a run folder that can be traced back to its commit, and a rerun replaces it.
+checks that run.start writes a run folder that can be traced back to its commit, and that a rerun replaces it.
 
 """
 import json
